@@ -98,10 +98,21 @@ jobs:
           [ -f common/service.sh ] && sed -i 's|MODDIR=${0%/\*}|export MODDIR=${0%/\*}|g' common/service.sh
           [ -f service.sh ]        && sed -i 's|MODDIR=${0%/\*}|export MODDIR=${0%/\*}|g' service.sh
 
+          # install.sh creates system/bin/* -> wrapper. Absolute /system targets
+          # fail to resolve when a KernelSU metamodule injects the module
+          # without magic mount. Relative links resolve the same way under
+          # Magisk. customize.sh (injected below) is the installer that ships;
+          # keep install.sh in sync in case it is still packaged.
+          if [ -f module_data/install.sh ]; then
+            sed -i 's|ln -s /system/usr/libexec/ssh-core/wrapper|ln -s ../usr/libexec/ssh-core/wrapper|' \
+              module_data/install.sh
+          fi
+
           echo "Patched runtime files:"
           grep -rl "/data/adb/ssh" . --include="*.sh" --include="*.conf" --include="*.patch" \
             --include="opensshd.init" 2>/dev/null || true
           grep -l "export MODDIR" common/service.sh service.sh 2>/dev/null || true
+          grep -n "libexec/ssh-core/wrapper" module_data/install.sh || true
 
       # configure flags 在 .mk 里的 --sysconfdir / --with-pid-dir，精确替换这两个 flag
       - name: Patch configure flags (/data/ssh -> /data/adb/ssh)
@@ -212,6 +223,16 @@ jobs:
             zip -d "$ABS_ZIP" install.sh
             echo "  Removed legacy install.sh from zip"
           fi
+
+          # Ship the same relative system/bin links customize.sh creates.
+          # zip -y stores the link text; without it zip would follow the target.
+          LINK_DIR=$(mktemp -d)
+          mkdir -p "$LINK_DIR/system/bin"
+          for f in scp sftp sftp-server ssh ssh-keygen sshd sshd-session sshd-auth rsync; do
+            ln -s ../usr/libexec/ssh-core/wrapper "$LINK_DIR/system/bin/$f"
+          done
+          (cd "$LINK_DIR" && zip -y -r "$ABS_ZIP" system/)
+          rm -rf "$LINK_DIR"
 
           rm -rf "$INJECT_DIR"
           echo "Injection complete:"

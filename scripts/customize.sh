@@ -73,15 +73,22 @@ if [ ! -f /data/adb/ssh/lastlog ]; then
   chmod 644 /data/adb/ssh/lastlog
 fi
 
-rm -rf $EXTRACT_TMP/common $EXTRACT_TMP/META-INF
+# system/ is assembled by this script. Drop a packaged copy so the
+# blanket mv below cannot nest it as $MODPATH/system/system.
+rm -rf "$EXTRACT_TMP/common" "$EXTRACT_TMP/META-INF" "$EXTRACT_TMP/system"
 mv $EXTRACT_TMP/* "$MODPATH/"
 # ── Cleanup temp dir ──────────────────────────────────────────────────
 rm -rf "$EXTRACT_TMP"
 
 # ── Step 8: Create binary symlinks via wrapper ────────────────────────
+# Relative to system/bin/. An absolute /system/usr/libexec/... target
+# points at a path this same module provides, and KernelSU metamodules
+# that do not magic-mount (for example NoMount) drop it at injection
+# time, so /system/bin/sshd is missing after reboot. Under Magisk magic
+# mount the relative link resolves to the same file.
 ui_print "- Creating symlinks in /system/bin"
 for f in scp sftp sftp-server ssh ssh-keygen sshd sshd-session sshd-auth rsync; do
-  ln -sf /system/usr/libexec/ssh-core/wrapper "$MODPATH/system/bin/$f"
+  ln -sf ../usr/libexec/ssh-core/wrapper "$MODPATH/system/bin/$f"
 done
 
 # ── Step 9: Set permissions ───────────────────────────────────────────
